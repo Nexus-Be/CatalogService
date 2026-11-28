@@ -42,6 +42,7 @@ public interface IUserClient
         Guid sellerId,
         short ratingStar,
         Guid orderId,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        Guid? partnerUserId = null);
 }
 

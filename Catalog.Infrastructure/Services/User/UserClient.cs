@@ -163,7 +163,8 @@ public sealed class UserClient : IUserClient
         Guid sellerId,
         short ratingStar,
         Guid orderId,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        Guid? partnerUserId = null)
     {
         if (sellerId == Guid.Empty)
         {
@@ -196,6 +197,7 @@ public sealed class UserClient : IUserClient
                 referenceType = "Order",
                 orderId = orderId,
                 referenceId = orderId.ToString(),
+                partnerUserId = partnerUserId,
                 ratingStar = ratingStar
             };
 

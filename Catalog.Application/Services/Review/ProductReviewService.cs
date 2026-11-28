@@ -324,7 +324,8 @@ public sealed class ProductReviewService : IProductReviewService
                 product.SellerId,
                 request.Rating,
                 request.OrderId,
-                cancellationToken);
+                cancellationToken,
+                partnerUserId: currentUserId);
 
             // Send In-App notification to Seller regarding the new review (1★ to 5★)
             string title;
@@ -456,7 +457,8 @@ public sealed class ProductReviewService : IProductReviewService
                     sellerId,
                     request.Rating,
                     orderId,
-                    cancellationToken);
+                    cancellationToken,
+                    partnerUserId: currentUserId);
             }
         }
 
