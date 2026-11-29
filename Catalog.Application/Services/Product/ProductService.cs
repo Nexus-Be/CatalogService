@@ -579,14 +579,14 @@ public sealed class ProductService : IProductService
                 }
                 else
                 {
-                    aucSku = GenerateAuctionSku();
+                    aucSku = await GenerateUniqueAuctionSkuAsync(request.SellerId, cancellationToken);
                 }
                 if (!string.IsNullOrWhiteSpace(firstVariant.Name)) aucName = firstVariant.Name.Trim();
                 aucAttributes = firstVariant.Attributes;
             }
             else
             {
-                aucSku = GenerateAuctionSku();
+                aucSku = await GenerateUniqueAuctionSkuAsync(request.SellerId, cancellationToken);
             }
 
             var aucVariant = new ProductVariant
@@ -854,16 +854,8 @@ public sealed class ProductService : IProductService
             IsDeleted = false
         };
 
-        string skuCode;
-        if (!string.IsNullOrWhiteSpace(request.SkuCode))
-        {
-            skuCode = request.SkuCode.Trim();
-            await EnsureUniqueSkuInShopAsync(currentUserId, skuCode, null, cancellationToken);
-        }
-        else
-        {
-            skuCode = GenerateAuctionSku();
-        }
+        // Backend always automatically generates a guaranteed unique SKU code for this seller's shop to prevent collisions
+        var skuCode = await GenerateUniqueAuctionSkuAsync(currentUserId, cancellationToken);
 
         var variant = new ProductVariant
         {
@@ -3778,6 +3770,27 @@ public sealed class ProductService : IProductService
         {
             throw new BusinessRuleValidationException("DUPLICATE_SKU", $"Sku code '{skuCode}' already exists in your shop.", 409);
         }
+    }
+
+    private async Task<string> GenerateUniqueAuctionSkuAsync(Guid sellerId, CancellationToken cancellationToken)
+    {
+        for (var attempt = 0; attempt < 20; attempt++)
+        {
+            var candidate = $"AUC-{Guid.NewGuid().ToString("N")[..8].ToUpperInvariant()}";
+            var normalized = candidate.ToLower();
+            var exists = await _dbContext.ProductVariants
+                .AsNoTracking()
+                .AnyAsync(v => !v.IsDeleted
+                            && (v.SellerId == sellerId || (v.Product != null && v.Product.SellerId == sellerId))
+                            && v.SkuCode.ToLower() == normalized, cancellationToken);
+
+            if (!exists)
+            {
+                return candidate;
+            }
+        }
+
+        return $"AUC-{DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()}-{Guid.NewGuid().ToString("N")[..4].ToUpperInvariant()}";
     }
 
     private static string GenerateAuctionSku() =>

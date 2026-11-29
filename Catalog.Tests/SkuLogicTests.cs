@@ -153,27 +153,29 @@ public sealed class SkuLogicTests
     }
 
     [Fact]
-    public async Task CreateAuctionProduct_DuplicateSkuInSameShop_ThrowsConflict()
+    public async Task CreateAuctionProduct_AutoGeneratesUniqueSkuInSameShop()
     {
         await using var db = CreateDb();
         var categoryId = await SeedCategoryAsync(db);
         var seller = Guid.NewGuid();
         var service = CreateService(db);
 
-        await service.CreateAuctionProductAsync(new CreateAuctionProductRequest(
+        var p1 = await service.CreateAuctionProductAsync(new CreateAuctionProductRequest(
             CategoryId: categoryId,
             Name: "Auction 1",
-            SkuCode: "AUC-SHOP-01",
             WeightGrams: 300), seller);
 
-        var ex = await Assert.ThrowsAsync<BusinessRuleValidationException>(() =>
-            service.CreateAuctionProductAsync(new CreateAuctionProductRequest(
-                CategoryId: categoryId,
-                Name: "Auction 2",
-                SkuCode: "auc-shop-01",
-                WeightGrams: 300), seller));
+        var p2 = await service.CreateAuctionProductAsync(new CreateAuctionProductRequest(
+            CategoryId: categoryId,
+            Name: "Auction 2",
+            WeightGrams: 300), seller);
 
-        Assert.Equal("DUPLICATE_SKU", ex.ErrorCode);
+        var d1 = await service.GetAuctionDetailAsync(p1.Id);
+        var d2 = await service.GetAuctionDetailAsync(p2.Id);
+
+        Assert.StartsWith("AUC-", d1.SkuCode);
+        Assert.StartsWith("AUC-", d2.SkuCode);
+        Assert.NotEqual(d1.SkuCode.ToLower(), d2.SkuCode.ToLower());
     }
 
     [Fact]
