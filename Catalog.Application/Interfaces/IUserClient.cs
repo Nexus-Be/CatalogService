@@ -1,4 +1,4 @@
-﻿namespace Catalog.Application.Interfaces;
+namespace Catalog.Application.Interfaces;
 
 using System;
 using System.Collections.Generic;
@@ -43,6 +43,17 @@ public interface IUserClient
         short ratingStar,
         Guid orderId,
         CancellationToken cancellationToken = default,
-        Guid? partnerUserId = null);
+        Guid? partnerUserId = null,
+        Guid? reviewId = null);
+
+    Task<bool> SyncProductReviewReputationAsync(
+        Guid sellerId,
+        Guid buyerId,
+        Guid productId,
+        Guid orderId,
+        Guid reviewId,
+        short ratingStar,
+        string reviewStatus,
+        CancellationToken cancellationToken = default);
 }
 

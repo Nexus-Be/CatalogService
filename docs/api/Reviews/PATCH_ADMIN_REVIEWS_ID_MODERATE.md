@@ -89,6 +89,8 @@ public sealed record ModerateReviewRequest(
      - **Body:** `"Bài đánh giá của bạn cho sản phẩm '{product.Name}' đã bị ẩn bởi Quản trị viên do vi phạm quy chuẩn cộng đồng. Ghi chú: {request.Reason}."`
      - **Payload:** `{"reviewId": "...", "productId": "...", "reason": "..."}`
    - Cơ chế phát thông báo là non-blocking: sự cố kết nối tới `NotificationService` không ảnh hưởng đến giao dịch kiểm duyệt.
+5. **Tích hợp liên dịch vụ (S2S UserService - Đồng bộ Uy Tín khi `HIDE` / `PUBLISH`):**
+   - Sau khi `SaveChangesAsync()` thành công, nếu `oldStatus != review.Status`, CatalogService gọi `IUserClient.SyncProductReviewReputationAsync` sang `POST api/v1/internal/users/product-review-reputation` với `status = "Hidden"` (khi `HIDE`, `targetDelta = 0` để hoàn tác điểm) hoặc `status = "Published"` (khi `PUBLISH`, áp dụng lại điểm theo `review.Rating`). Cơ chế non-blocking resilient execution.
 
 ---
 

@@ -48,6 +48,8 @@
      - `review.DeletedAt = DateTimeOffset.UtcNow`
 3. **Thực thi lưu trữ:**
    - Thực hiện trong cùng transaction qua `SaveChangesAsync()`.
+4. **Tích hợp liên dịch vụ (S2S UserService - Hoàn tác Uy Tín nếu đang Published):**
+   - Nếu bài đánh giá trước khi xóa đang ở trạng thái `Published`, sau khi `SaveChangesAsync()` thành công, CatalogService gọi `IUserClient.SyncProductReviewReputationAsync` sang `POST api/v1/internal/users/product-review-reputation` với `status = "Deleted"` (mục tiêu `targetDelta = 0`) để `UserService` hoàn tác đúng phần điểm đã áp dụng cho review đó (`diff = 0 - netApplied`). Cơ chế non-blocking resilient execution.
 
 ---
 

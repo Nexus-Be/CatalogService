@@ -317,15 +317,18 @@ public sealed class ProductReviewService : IProductReviewService
             "[ProductReviewService] Created review '{ReviewId}' for product '{ProductId}' by buyer '{BuyerId}'. Rating: {Rating}, New Avg: {AvgRating}",
             review.Id, productId, currentUserId, request.Rating, stats.AvgRating);
 
-        // Adjust reputation of Seller based on review rating via UserService (P2-02)
+        // Adjust reputation of Seller based on review rating via UserService
         if (product.SellerId != Guid.Empty)
         {
-            await _userClient.AdjustReputationAsync(
+            await _userClient.SyncProductReviewReputationAsync(
                 product.SellerId,
-                request.Rating,
+                currentUserId,
+                productId,
                 request.OrderId,
-                cancellationToken,
-                partnerUserId: currentUserId);
+                review.Id,
+                request.Rating,
+                "Published",
+                cancellationToken);
 
             // Send In-App notification to Seller regarding the new review (1★ to 5★)
             string title;
@@ -447,22 +450,27 @@ public sealed class ProductReviewService : IProductReviewService
                 stats.AvgRating = Math.Round((decimal)stats.StarSum / stats.ReviewCount, 2);
                 stats.UpdatedAt = now;
             }
-
-            // Adjust reputation of Seller based on updated rating via UserService (P2-02)
-            var sellerId = review.Product?.SellerId ?? Guid.Empty;
-            var orderId = review.PurchaseRecord?.OrderId ?? Guid.Empty;
-            if (sellerId != Guid.Empty && orderId != Guid.Empty)
-            {
-                await _userClient.AdjustReputationAsync(
-                    sellerId,
-                    request.Rating,
-                    orderId,
-                    cancellationToken,
-                    partnerUserId: currentUserId);
-            }
         }
 
         await _dbContext.SaveChangesAsync(cancellationToken);
+
+        if (oldRating != request.Rating && review.Status == ReviewStatus.Published)
+        {
+            var sellerId = review.Product?.SellerId ?? Guid.Empty;
+            var orderId = review.PurchaseRecord?.OrderId ?? Guid.Empty;
+            if (sellerId != Guid.Empty)
+            {
+                await _userClient.SyncProductReviewReputationAsync(
+                    sellerId,
+                    review.BuyerId,
+                    review.ProductId,
+                    orderId,
+                    review.Id,
+                    request.Rating,
+                    "Published",
+                    cancellationToken);
+            }
+        }
 
         _logger.LogInformation(
             "[ProductReviewService] Updated review '{ReviewId}' by buyer '{BuyerId}'. Rating changed: {OldRating} -> {NewRating}",
@@ -487,6 +495,8 @@ public sealed class ProductReviewService : IProductReviewService
         CancellationToken cancellationToken = default)
     {
         var review = await _dbContext.ProductReviews
+            .Include(r => r.Product)
+            .Include(r => r.PurchaseRecord)
             .FirstOrDefaultAsync(r => r.Id == reviewId && !r.IsDeleted, cancellationToken)
             ?? throw new EntityNotFoundException("REVIEW_NOT_FOUND", "ProductReview", reviewId);
 
@@ -496,10 +506,11 @@ public sealed class ProductReviewService : IProductReviewService
         }
 
         var now = DateTimeOffset.UtcNow;
+        var wasPublished = review.Status == ReviewStatus.Published;
         review.IsDeleted = true;
         review.DeletedAt = now;
 
-        if (review.Status == ReviewStatus.Published)
+        if (wasPublished)
         {
             var stats = await _dbContext.ProductRatingStats
                 .FirstOrDefaultAsync(s => s.ProductId == review.ProductId && !s.IsDeleted, cancellationToken);
@@ -517,6 +528,20 @@ public sealed class ProductReviewService : IProductReviewService
 
         await _dbContext.SaveChangesAsync(cancellationToken);
 
+        var sellerId = review.Product?.SellerId ?? Guid.Empty;
+        if (wasPublished && sellerId != Guid.Empty)
+        {
+            await _userClient.SyncProductReviewReputationAsync(
+                sellerId,
+                review.BuyerId,
+                review.ProductId,
+                review.PurchaseRecord?.OrderId ?? Guid.Empty,
+                review.Id,
+                review.Rating,
+                "Deleted",
+                cancellationToken);
+        }
+
         _logger.LogInformation(
             "[ProductReviewService] Soft deleted review '{ReviewId}' by user '{UserId}' (IsAdmin: {IsAdmin})",
             review.Id, currentUserId, isAdmin);
@@ -529,6 +554,8 @@ public sealed class ProductReviewService : IProductReviewService
         CancellationToken cancellationToken = default)
     {
         var review = await _dbContext.ProductReviews
+            .Include(r => r.Product)
+            .Include(r => r.PurchaseRecord)
             .FirstOrDefaultAsync(r => r.Id == reviewId && !r.IsDeleted, cancellationToken)
             ?? throw new EntityNotFoundException("REVIEW_NOT_FOUND", "ProductReview", reviewId);
 
@@ -608,12 +635,26 @@ public sealed class ProductReviewService : IProductReviewService
             "[ProductReviewService] Moderated review '{ReviewId}' to status '{Status}' by admin '{AdminId}'",
             review.Id, review.Status, adminId);
 
+        var sellerId = review.Product?.SellerId ?? Guid.Empty;
+        if (oldStatus != review.Status && sellerId != Guid.Empty)
+        {
+            var reviewStatus = review.Status == ReviewStatus.Published ? "Published" : "Hidden";
+            await _userClient.SyncProductReviewReputationAsync(
+                sellerId,
+                review.BuyerId,
+                review.ProductId,
+                review.PurchaseRecord?.OrderId ?? Guid.Empty,
+                review.Id,
+                review.Rating,
+                reviewStatus,
+                cancellationToken);
+        }
+
         // Send In-App notification to Buyer if review is hidden by moderators
         if (action == "HIDE" && review.BuyerId != Guid.Empty)
         {
             var noteReason = string.IsNullOrWhiteSpace(request.Reason) ? "Vi phạm quy chuẩn cộng đồng" : request.Reason.Trim();
-            var product = await _dbContext.Products.AsNoTracking().FirstOrDefaultAsync(p => p.Id == review.ProductId, cancellationToken);
-            var prodName = product?.Name ?? "sản phẩm";
+            var prodName = review.Product?.Name ?? "sản phẩm";
 
             await _notificationClient.SendInAppNotificationAsync(
                 review.BuyerId,

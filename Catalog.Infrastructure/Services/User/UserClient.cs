@@ -1,6 +1,7 @@
 namespace Catalog.Infrastructure.Services.User;
 
 using System;
+using System.Net;
 using System.Net.Http;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -164,29 +165,37 @@ public sealed class UserClient : IUserClient
         short ratingStar,
         Guid orderId,
         CancellationToken cancellationToken = default,
-        Guid? partnerUserId = null)
+        Guid? partnerUserId = null,
+        Guid? reviewId = null)
     {
         if (sellerId == Guid.Empty)
         {
             return false;
         }
 
+        // Map rating stars (1-5) to reputation score delta based on UserService ReputationRules:
+        // 1 star: -2, 2 stars: -1, 3 stars: 0, 4 or 5 stars: +1
+        var scoreDelta = ratingStar switch
+        {
+            1 => -2,
+            2 => -1,
+            3 => 0,
+            4 or 5 => 1,
+            _ => 0
+        };
+
+        // Neutral 3-star reviews have no reputation effect and must not emit a synthetic OrderCompleted log.
+        if (scoreDelta == 0)
+        {
+            return true;
+        }
+
         try
         {
-            // Map rating stars (1-5) to reputation score delta based on UserService ReputationRules:
-            // 1 star: -2, 2 stars: -1, 3 stars: 0, 4 or 5 stars: +1
-            var scoreDelta = ratingStar switch
-            {
-                1 => -2,
-                2 => -1,
-                3 => 0,
-                4 or 5 => 1,
-                _ => 0
-            };
-
-            var changeReason = ratingStar >= 4
-                ? "PositiveReview"
-                : (ratingStar <= 2 ? "NegativeReview" : "OrderCompleted");
+            var changeReason = ratingStar >= 4 ? "PositiveReview" : "NegativeReview";
+            var referenceId = reviewId.HasValue && reviewId.Value != Guid.Empty
+                ? $"product-review:{reviewId.Value:D}"
+                : orderId.ToString("D");
 
             var payload = new
             {
@@ -196,7 +205,7 @@ public sealed class UserClient : IUserClient
                 reason = changeReason,
                 referenceType = "Order",
                 orderId = orderId,
-                referenceId = orderId.ToString(),
+                referenceId = referenceId,
                 partnerUserId = partnerUserId,
                 ratingStar = ratingStar
             };
@@ -205,8 +214,8 @@ public sealed class UserClient : IUserClient
             if (response.IsSuccessStatusCode)
             {
                 _logger.LogInformation(
-                    "[REST Internal User] Successfully adjusted reputation for seller '{SellerId}' with {Rating} stars (OrderId: '{OrderId}')",
-                    sellerId, ratingStar, orderId);
+                    "[REST Internal User] Successfully adjusted reputation for seller '{SellerId}' with {Rating} stars (ReferenceId: '{ReferenceId}')",
+                    sellerId, ratingStar, referenceId);
                 return true;
             }
 
@@ -222,6 +231,79 @@ public sealed class UserClient : IUserClient
                 ex,
                 "[REST Internal User] Error connecting to UserService during reputation adjust for SellerId: {SellerId}",
                 sellerId);
+            return false;
+        }
+    }
+
+    public async Task<bool> SyncProductReviewReputationAsync(
+        Guid sellerId,
+        Guid buyerId,
+        Guid productId,
+        Guid orderId,
+        Guid reviewId,
+        short ratingStar,
+        string reviewStatus,
+        CancellationToken cancellationToken = default)
+    {
+        if (sellerId == Guid.Empty || reviewId == Guid.Empty)
+        {
+            return false;
+        }
+
+        try
+        {
+            var payload = new
+            {
+                sellerId = sellerId,
+                buyerId = buyerId,
+                productId = productId,
+                orderId = orderId,
+                reviewId = reviewId,
+                ratingStar = ratingStar,
+                status = reviewStatus
+            };
+
+            var response = await _httpClient.PostAsJsonAsync("api/v1/internal/users/product-review-reputation", payload, JsonOptions, cancellationToken);
+            if (response.IsSuccessStatusCode)
+            {
+                _logger.LogInformation(
+                    "[REST Internal User] Synced product review reputation for SellerId '{SellerId}', ReviewId '{ReviewId}', Status '{Status}', Rating {Rating}",
+                    sellerId, reviewId, reviewStatus, ratingStar);
+                return true;
+            }
+
+            if (response.StatusCode == HttpStatusCode.NotFound)
+            {
+                _logger.LogWarning(
+                    "[REST Internal User] Endpoint api/v1/internal/users/product-review-reputation returned 404 for ReviewId '{ReviewId}'. Falling back when applicable.",
+                    reviewId);
+
+                if (string.Equals(reviewStatus, "Published", StringComparison.OrdinalIgnoreCase) && ratingStar != 3)
+                {
+                    return await AdjustReputationAsync(
+                        sellerId,
+                        ratingStar,
+                        orderId,
+                        cancellationToken,
+                        partnerUserId: buyerId,
+                        reviewId: reviewId);
+                }
+
+                return false;
+            }
+
+            var errorBody = await response.Content.ReadAsStringAsync(cancellationToken);
+            _logger.LogWarning(
+                "[REST Internal User] Product review reputation sync failed for SellerId: {SellerId}, ReviewId: {ReviewId}. Status: {StatusCode}, Body: {Body}",
+                sellerId, reviewId, response.StatusCode, errorBody);
+            return false;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(
+                ex,
+                "[REST Internal User] Error connecting to UserService during product review reputation sync for SellerId: {SellerId}, ReviewId: {ReviewId}",
+                sellerId, reviewId);
             return false;
         }
     }
