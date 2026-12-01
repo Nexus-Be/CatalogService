@@ -81,11 +81,12 @@ curl -X PUT "http://localhost:8002/api/v1/reviews/488c5c33-0809-43ed-8418-8c9ebe
        stats.AvgRating = Math.Round((decimal)stats.StarSum / stats.ReviewCount, 2);
        ```
    - Lưu thay đổi vào CSDL trong cùng transaction.
-5. **Tích hợp liên dịch vụ (S2S UserService - Cập nhật lại Uy Tín khi Đổi Sao):**
-   - Nếu `oldRating != request.Rating`, CatalogService tự động gửi yêu cầu cập nhật lại điểm uy tín người bán sang UserService:
-     - **Endpoint gọi:** `POST api/v1/internal/users/reputation-adjust` (Port 8001)
-     - **Payload:** `{ "userId": "<sellerId>", "targetRole": "Seller", "ratingStar": <newRating>, "orderId": "<orderId>", "referenceId": "<orderId>" }`
-     - **Cơ chế chịu lỗi:** Non-blocking resilient execution (bọc try-catch và log warning). Không làm gián đoạn response 200 OK của người dùng.
+5. **Tích hợp liên dịch vụ (S2S UserService - Bù trừ Uy Tín khi Đổi Sao):**
+   - Sau khi lưu thay đổi thành công, nếu `oldRating != request.Rating` và bài đánh giá đang ở trạng thái `Published`, CatalogService gọi `IUserClient.SyncProductReviewReputationAsync`:
+     - **Endpoint chính:** `POST api/v1/internal/users/product-review-reputation` (Port 8001)
+     - **Payload:** `{ "sellerId": "<sellerId>", "buyerId": "<buyerId>", "productId": "<productId>", "orderId": "<orderId>", "reviewId": "<reviewId>", "ratingStar": <newRating>, "status": "Published" }`
+     - **Nguyên tắc bù trừ (`diff = targetDelta - netApplied`):** Cho phép xử lý chính xác cả khi đổi cùng chiều, đổi ngược chiều (`5★ → 1★`), hoặc sửa về `3★` (`targetDelta = 0`, hoàn tác điểm đã cộng/trừ trước đó mà không bị lệch).
+     - **Cơ chế chịu lỗi:** Non-blocking resilient execution (bọc try-catch và log warning). Không làm gián đoạn response `200 OK` của người dùng.
 
 ---
 

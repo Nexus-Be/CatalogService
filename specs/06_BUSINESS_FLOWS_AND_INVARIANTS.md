@@ -76,7 +76,7 @@ Bất kỳ AI Agent hoặc Developer nào làm việc tại CatalogService **B�
 | **INV-05** | ❌ **CẤM một đơn hàng gửi nhiều hơn một bài đánh giá (Chống trùng lặp - Idempotent).** | `ProductReviewService.cs:188` | Một khách hàng mua cùng 1 sản phẩm ở 1 đơn hàng chỉ được để lại 1 bài review duy nhất. Trả về `ALREADY_REVIEWED` nếu đã đánh giá. |
 | **INV-06** | ❌ **CẤM gửi tố cáo vi phạm sản phẩm mà không có file ảnh bằng chứng.** | `ProductReportService.cs:115` | Đơn tố cáo bắt buộc phải có ít nhất 1 ảnh bằng chứng (`evidenceFiles.Count > 0`, tối đa 5 file, định dạng jpg, png, webp). Tránh tình trạng spam tố cáo vu khống đối thủ cạnh tranh. |
 | **INV-07** | ✅ **KHI CẤM SẢN PHẨM: Tự động trừ 10 điểm uy tín Seller & đóng hàng đợi tố cáo.** | `ProductReportService.cs:355-385` | Khi chọn hành động `BAN_PRODUCT`: <br>1. Trừ 10 điểm uy tín seller qua `IUserClient.PenalizeSellerAsync`.<br>2. Vô hiệu hóa toàn bộ SKU (`VariantStatus.Inactive`).<br>3. Tự động đóng tất cả các đơn tố cáo khác đang chờ duyệt của sản phẩm này.<br>4. Gửi thông báo In-app cho Seller và Buyer. |
-| **INV-08** | ✅ **KHI CÓ REVIEW 1–5 SAO: Tự động điều chỉnh điểm uy tín Seller.** | `ProductReviewService.cs:320-330, 450-460` | Đánh giá 4–5 sao cộng uy tín, 1–2 sao trừ uy tín. CatalogService tự động gọi `IUserClient.AdjustReputationAsync` sang `api/v1/internal/users/reputation-adjust` của `UserService`. |
+| **INV-08** | ✅ **THEO VÒNG ĐỜI REVIEW SẢN PHẨM (`Tạo` / `Sửa` / `Xóa` / `HIDE`–`PUBLISH`): Đồng bộ điểm uy tín Seller không lệch.** | `ProductReviewService.cs:320-335, 455-470, 530-545, 635-652` | Đánh giá `4–5★` (+1), `3★` (0), `1★` (-2), `2★` (-1). CatalogService gọi `IUserClient.SyncProductReviewReputationAsync` sang `api/v1/internal/users/product-review-reputation` (fallback tạm về `reputation-adjust` với `referenceId = "product-review:{reviewId}"` nếu route mới trả `404`), giúp bù trừ chuẩn xác khi sửa sao, xóa hoặc ẩn/hiện mà không đụng khóa với đánh giá Shop. |
 | **INV-09** | ✅ **KHI DUYỆT SẢN PHẨM: Khởi tạo tồn kho SKU sang Fulfillment bằng cơ chế Non-blocking.** | `ProductInventoryInitializer.cs:150-237` | Khi Admin duyệt sản phẩm, SKU được gán `InventoryInitState.Pending`. Worker nền thử gọi `FulfillmentService`. Nếu seller chưa có kho, ghi warning và retry backoff (tối đa 10 lần), **tuyệt đối không quăng exception làm sập luồng duyệt**. |
 | **INV-10** | ❌ **CẤM dùng Repository Pattern bọc ngoài EF Core.** | `specs/00_AGENT_MISSION_GUARDRAILS.md` | Sử dụng trực tiếp `AppDbContext` / `ICatalogDbContext` và `DbSet<T>` trong tầng Application. Cấm tạo `IProductRepository`, `ICategoryRepository`. |
 | **INV-11** | ❌ **CẤM tạo SKU thiếu thông số kích thước đóng gói và khối lượng cho đơn vị vận chuyển GHN.** | `ProductVariant.cs:22-26`, `AddVariantRequestValidator.cs` | Bắt buộc khai báo `WeightGrams > 0`, `LengthCm > 0`, `WidthCm > 0`, `HeightCm > 0`. Thiếu các trường này API GHN sẽ từ chối tạo vận đơn và tính phí ship. |
@@ -114,10 +114,10 @@ Bất kỳ AI Agent hoặc Developer nào làm việc tại CatalogService **B�
    - Kích hoạt khi: Admin thực hiện `BAN_PRODUCT` trên đơn tố cáo hoặc cấm thủ công sản phẩm.
    - Tham số: `userId: <sellerId>`, `penaltyPoints: 10`, `reason: "PRODUCT_BANNED_REPORT"`, `referenceId: <productId>`.
    - Cơ chế: Resilient non-blocking execution (nếu UserService lỗi, CatalogService ghi warning và vẫn hoàn tất cấm sản phẩm).
-2. **Cộng / trừ uy tín theo đánh giá (`POST api/v1/internal/users/reputation-adjust`):**
-   - Kích hoạt khi: Người mua đăng bài review mới hoặc sửa rating sao của review cũ.
-   - Tham số: `userId: <sellerId>`, `referenceId: <orderId>`, `points: +1` (nếu 5 sao) hoặc `-1` (nếu 1 sao).
-   - Cơ chế: Idempotent bằng `ReferenceId` (tránh spam cày điểm trên cùng 1 đơn hàng).
+2. **Đồng bộ uy tín theo vòng đời đánh giá sản phẩm (`POST api/v1/internal/users/product-review-reputation`):**
+   - Kích hoạt khi: Tạo review mới, Sửa số sao (`oldRating != request.Rating`), Xóa mềm review đang `Published`, hoặc Admin `HIDE` / `PUBLISH` làm đổi trạng thái.
+   - Tham số: `sellerId`, `buyerId`, `productId`, `orderId`, `reviewId`, `ratingStar` (`1..5`), `status` (`"Published"` | `"Hidden"` | `"Deleted"`).
+   - Cơ chế: Không cần sửa DB (dùng prefix `ReferenceId = "product-review:{reviewId}"` tách biệt hoàn toàn khỏi `orderId` của đánh giá Shop). Có fallback tạm sang `reputation-adjust` nếu `UserService` trả `404` (bỏ qua `3★` để tránh ghi nhầm `OrderCompleted`).
 
 ### 4.2. Tích hợp với NotificationService (Port `8007`)
 1. **Thông báo thường trong hệ thống (In-App Notification):**

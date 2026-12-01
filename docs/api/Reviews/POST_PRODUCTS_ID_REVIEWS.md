@@ -115,11 +115,12 @@ curl -X POST "http://localhost:8002/api/v1/products/f3f47581-6036-4fa1-b9fa-8037
        stats.AvgRating = Math.Round((decimal)stats.StarSum / stats.ReviewCount, 2);
        ```
    - Thực thi `await _dbContext.SaveChangesAsync(cancellationToken)` trong cùng một transaction.
-6. **Tích hợp liên dịch vụ (S2S UserService - Điều chỉnh Điểm Uy Tín Người Bán):**
-   - Sau khi bài đánh giá được lưu thành công vào CSDL, CatalogService tự động gửi yêu cầu cập nhật uy tín người bán sang UserService:
-     - **Endpoint gọi:** `POST api/v1/internal/users/reputation-adjust` (Port 8001)
-     - **Payload:** `{ "userId": "<sellerId>", "targetRole": "Seller", "ratingStar": <rating>, "orderId": "<orderId>", "referenceId": "<orderId>" }`
-     - **Nguyên tắc phân tầng:** CatalogService **không tự tính toán điểm trừ/cộng**, mà chuyển trực tiếp số sao nguyên bản (`ratingStar: 1..5`) và mã đơn hàng (`orderId`) cho UserService xử lý thuật toán uy tín (5★: +1, 4★ & 3★: 0, 2★: -1, 1★: -2, kiểm tra ngưỡng < 20 điểm để đình chỉ shop).
+6. **Tích hợp liên dịch vụ (S2S UserService - Đồng bộ Điểm Uy Tín Người Bán):**
+   - Sau khi bài đánh giá được lưu thành công vào CSDL, CatalogService tự động đồng bộ vòng đời đánh giá sản phẩm sang UserService qua `IUserClient.SyncProductReviewReputationAsync`:
+     - **Endpoint chính:** `POST api/v1/internal/users/product-review-reputation` (Port 8001)
+     - **Payload:** `{ "sellerId": "<sellerId>", "buyerId": "<buyerId>", "productId": "<productId>", "orderId": "<orderId>", "reviewId": "<reviewId>", "ratingStar": <rating>, "status": "Published" }`
+     - **Fallback tạm thời (nếu `UserService` trả `404` vì chưa deploy route mới):** Với đánh giá `Published` khác `3★`, tự động fallback về `POST api/v1/internal/users/reputation-adjust` kèm `referenceId = "product-review:{reviewId}"` và `partnerUserId = "<buyerId>"` (bỏ qua không gọi với `3★` để tránh tạo log `OrderCompleted` rỗng).
+     - **Bảng sao quy đổi chuẩn (`UserService ReputationRules`):** `4★–5★: +1`, `3★: 0`, `2★: -1`, `1★: -2` (chịu Cooldown chống cày điểm 7 ngày cho điểm cộng dương theo cặp Seller–Buyer).
      - **Cơ chế chịu lỗi:** Non-blocking resilient execution (bọc try-catch và log warning). Nếu UserService tạm thời gián đoạn hoặc lỗi DB, phản hồi đánh giá của người mua vẫn trả về thành công `201 Created`.
 7. **Tự động gửi thông báo In-App cho Người bán (Seller) qua NotificationService:**
    - CatalogService tự động gửi thông báo `NEW_PRODUCT_REVIEW` đến hộp thư của Seller cho mọi đánh giá từ 1★ đến 5★:
