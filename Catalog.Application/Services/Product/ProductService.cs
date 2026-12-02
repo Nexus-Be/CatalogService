@@ -2771,10 +2771,13 @@ public sealed class ProductService : IProductService
             ProductId: currentVariant.ProductId,
             SellerId: sellerId,
             NewSkuId: newVariant.Id,
-            NewSkuName: newVariant.Name,
+            NewSkuName: !string.IsNullOrWhiteSpace(product?.Name) ? product.Name : newVariant.Name,
             NewUnitPrice: unitPrice,
             IsPurchasable: isPurchasable,
-            WeightGrams: effectiveWeight
+            WeightGrams: effectiveWeight,
+            LengthCm: newVariant.LengthCm ?? product?.LengthCm,
+            WidthCm: newVariant.WidthCm ?? product?.WidthCm,
+            HeightCm: newVariant.HeightCm ?? product?.HeightCm
         );
     }
 
