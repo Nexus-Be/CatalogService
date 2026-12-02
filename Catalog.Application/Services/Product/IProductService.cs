@@ -12,6 +12,8 @@ public interface IProductService
     // Product Queries & CRUD
     Task<ProductDto> GetByIdAsync(Guid id, CancellationToken cancellationToken = default);
     Task<PagedData<ProductDto>> ListAsync(int page = 1, int pageSize = 20, CancellationToken cancellationToken = default);
+    Task<AuctionCategoryMatchResponse> MatchAuctionCategoriesAsync(AuctionCategoryMatchRequest request, CancellationToken cancellationToken = default);
+
     Task<PagedData<ProductListItemDto>> SearchAsync(ProductListQuery query, CancellationToken cancellationToken = default);
     Task<ProductDetailDto> GetDetailAsync(Guid id, CancellationToken cancellationToken = default);
     Task<ProductDetailDto> GetInternalProductDetailAsync(Guid id, CancellationToken cancellationToken = default);

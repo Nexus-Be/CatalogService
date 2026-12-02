@@ -103,6 +103,31 @@ public sealed class ProductService : IProductService
         return new PagedData<ProductDto>(products, PaginationMetadata.Create(safePage, safePageSize, totalCount));
     }
 
+    public async Task<AuctionCategoryMatchResponse> MatchAuctionCategoriesAsync(
+        AuctionCategoryMatchRequest request, CancellationToken cancellationToken = default)
+    {
+        if (request.ProductIds is not { Length: >= 1 and <= 100 } ||
+            request.ProductIds.Contains(Guid.Empty) || request.CategoryIds is not { Length: >= 1 and <= 1000 })
+            throw new BusinessRuleValidationException("VAL_INVALID_CATEGORY_FILTER", "Provide up to 100 product IDs and up to 1000 category IDs.");
+
+        var categories = ValidateCategoryFilter(request.CategoryIds);
+        var matches = await _dbContext.Products.AsNoTracking()
+            .Where(product => !product.IsDeleted && product.SaleType == SaleType.Auction &&
+                (product.Status == ProductStatus.Active || product.Status == ProductStatus.InAuction || product.Status == ProductStatus.Auctioned) &&
+                request.ProductIds.Contains(product.Id) && categories.Contains(product.CategoryId))
+            .Select(product => product.Id)
+            .ToListAsync(cancellationToken);
+        return new AuctionCategoryMatchResponse(matches);
+    }
+
+    private static Guid[] ValidateCategoryFilter(IEnumerable<Guid> categoryIds)
+    {
+        var selected = categoryIds.Distinct().ToArray();
+        if (selected.Length > 1000 || selected.Contains(Guid.Empty))
+            throw new BusinessRuleValidationException("VAL_INVALID_CATEGORY_FILTER", "Provide up to 1000 valid category IDs.");
+        return selected;
+    }
+
     public async Task<PagedData<ProductListItemDto>> SearchAsync(ProductListQuery query, CancellationToken cancellationToken = default)
     {
         var (safePage, safePageSize) = PaginationConstants.Normalize(query.Page, query.PageSize);
@@ -119,7 +144,11 @@ public sealed class ProductService : IProductService
                 (p.Brand != null && p.Brand.ToLower().Contains(keyword)) ||
                 p.Variants.Any(v => !v.IsDeleted && v.Status == VariantStatus.Active && v.SkuCode.ToLower().Contains(keyword)));
         }
-        if (query.CategoryId.HasValue) products = products.Where(p => p.CategoryId == query.CategoryId.Value);
+        var categoryIds = (query.CategoryIds ?? Array.Empty<Guid>()).ToList();
+        if (query.CategoryId is { } categoryId) categoryIds.Add(categoryId);
+        var selectedCategories = ValidateCategoryFilter(categoryIds);
+        if (selectedCategories.Length > 0)
+            products = products.Where(p => selectedCategories.Contains(p.CategoryId));
         if (query.SellerId.HasValue) products = products.Where(p => p.SellerId == query.SellerId.Value);
         if (query.SaleType.HasValue) products = products.Where(p => p.SaleType == query.SaleType.Value);
         if (!string.IsNullOrWhiteSpace(query.Brand))

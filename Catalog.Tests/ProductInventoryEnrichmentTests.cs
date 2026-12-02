@@ -20,6 +20,26 @@ public sealed class ProductInventoryEnrichmentTests
     private static readonly Guid SellerId = Guid.NewGuid();
 
     [Fact]
+    public async Task CategoryFilters_MatchAnySelectedCategory_AndIncludeAuctionedProductsInLookup()
+    {
+        await using var db = CreateDb();
+        var (first, _, _) = await SeedProductWithVariantsAsync(db, SellerId, ProductStatus.Active);
+        var (second, _, _) = await SeedProductWithVariantsAsync(db, SellerId, ProductStatus.Active);
+        var (auctioned, _, _) = await SeedProductWithVariantsAsync(db, SellerId, ProductStatus.Auctioned);
+        auctioned.SaleType = SaleType.Auction;
+        await db.SaveChangesAsync();
+        var service = CreateService(db, new StubFulfillmentClient(new Dictionary<Guid, SkuStockBalanceDto>()));
+
+        var page = await service.SearchAsync(new ProductListQuery(PageSize: 1, CategoryId: first.CategoryId, CategoryIds: new[] { second.CategoryId }));
+        Assert.Equal(2, page.Pagination.TotalCount);
+        Assert.Single(page.Items);
+
+        var matches = await service.MatchAuctionCategoriesAsync(new AuctionCategoryMatchRequest(
+            new[] { first.Id, auctioned.Id }, new[] { first.CategoryId, auctioned.CategoryId }));
+        Assert.Equal(auctioned.Id, Assert.Single(matches.ProductIds));
+    }
+
+    [Fact]
     public async Task SearchAsync_EnrichesAggregatedStockFromFulfillment()
     {
         await using var db = CreateDb();

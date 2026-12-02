@@ -46,7 +46,8 @@ public class ProductsController : ControllerBase
         [FromQuery] decimal? maxPrice = null,
         [FromQuery] string? brand = null,
         [FromQuery] decimal? minRating = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        [FromQuery] Guid[]? categoryIds = null)
     {
         var query = new ProductListQuery(
             page,
@@ -60,7 +61,8 @@ public class ProductsController : ControllerBase
             minPrice,
             maxPrice,
             brand,
-            minRating);
+            minRating,
+            categoryIds);
 
         var result = await _productService.SearchAsync(query, ct);
         return Ok(result);
@@ -82,8 +84,16 @@ public class ProductsController : ControllerBase
         [FromQuery] decimal? maxPrice = null,
         [FromQuery] string? brand = null,
         [FromQuery] decimal? minRating = null,
-        CancellationToken ct = default)
-        => Search(page, pageSize, keyword, categoryId, sellerId, saleType, sortBy, sortDirection, minPrice, maxPrice, brand, minRating, ct);
+        CancellationToken ct = default,
+        [FromQuery] Guid[]? categoryIds = null)
+        => Search(page, pageSize, keyword, categoryId, sellerId, saleType, sortBy, sortDirection, minPrice, maxPrice, brand, minRating, ct, categoryIds);
+
+    /// <summary>Matches a batch of auction product IDs against the supplied categories.</summary>
+    [HttpPost("auction-category-matches")]
+    [ProducesResponseType(typeof(AuctionCategoryMatchResponse), StatusCodes.Status200OK)]
+    public async Task<ActionResult<AuctionCategoryMatchResponse>> MatchAuctionCategories(
+        [FromBody] AuctionCategoryMatchRequest request, CancellationToken ct)
+        => Ok(await _productService.MatchAuctionCategoriesAsync(request, ct));
 
     /// <summary>Gets full product details by ID (variants, images, rating).</summary>
     [HttpGet("{id:guid}")]

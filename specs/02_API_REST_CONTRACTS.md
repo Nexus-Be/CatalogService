@@ -51,7 +51,8 @@
 * `DELETE /api/v1/categories/{id}`: Vô hiệu hóa hoặc xóa mềm danh mục (Soft Delete).
 
 ### 2.2. Phân hệ Sản phẩm (`ProductsController` — `/api/v1/products`)
-* `GET /api/v1/products` & `GET /api/v1/products/search`: Tìm kiếm & lọc sản phẩm sàn (chỉ lấy trạng thái `Active`).
+* `GET /api/v1/products` & `GET /api/v1/products/search`: Tìm kiếm và lọc sản phẩm `Active`. Tham số `categoryIds` lặp lại và `categoryId` cũ được hợp nhất theo điều kiện OR.
+* `POST /api/v1/products/auction-category-matches`: Trả ID sản phẩm đấu giá trong lô yêu cầu có danh mục phù hợp.
 * `GET /api/v1/products/{id}`: Xem chi tiết sản phẩm kèm danh sách biến thể SKU và bộ ảnh.
 * `POST /api/v1/products`: Người bán tạo sản phẩm thương mại thường (`SaleType.Regular`).
 * `PUT /api/v1/products/{id}` & `PATCH /api/v1/products/{id}`: Cập nhật sản phẩm thuộc sở hữu của shop.

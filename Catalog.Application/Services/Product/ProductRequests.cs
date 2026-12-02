@@ -2,6 +2,7 @@ namespace Catalog.Application.Services.Product;
 
 using System;
 using System.Collections.Generic;
+using System.ComponentModel.DataAnnotations;
 using Catalog.Domain.Enums;
 
 public sealed record CreateProductRequest(
@@ -60,7 +61,14 @@ public sealed record ProductListQuery(
     decimal? MinPrice = null,
     decimal? MaxPrice = null,
     string? Brand = null,
-    decimal? MinRating = null);
+    decimal? MinRating = null,
+    IReadOnlyList<Guid>? CategoryIds = null);
+
+public sealed record AuctionCategoryMatchRequest(
+    [Required, MinLength(1), MaxLength(100)] Guid[] ProductIds,
+    [Required, MinLength(1), MaxLength(1000)] Guid[] CategoryIds);
+
+public sealed record AuctionCategoryMatchResponse(IReadOnlyList<Guid> ProductIds);
 
 public sealed record CreateVariantAttributeRequest(string AttrName, string AttrValue);
 
