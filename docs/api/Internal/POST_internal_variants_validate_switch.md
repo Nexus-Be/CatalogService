@@ -1,7 +1,7 @@
 # CATALOG SERVICE - POST /api/v1/internal/catalog/skus/validate-variant-switch
 
 > **Feature / Use Case:** Xác thực đổi phân loại hàng trong giỏ (Variant Switch Validation) phục vụ Cart Service [CAT-47]  
-> **Trạng thái:** ✅ VERIFIED  
+> **Trạng thái:** ✅ VERIFIED
 > **Ngày tạo:** 2026-11-02  
 > **Tác giả:** Nexus Team & AI Agent  
 
@@ -34,7 +34,7 @@ public sealed record ValidateVariantSwitchRequest(
 - **Bảng quy chuẩn Validation:**
 | Tham số | Kiểu C# | Bắt buộc | Ràng buộc / Giới hạn | Ghi chú |
 | :--- | :--- | :---: | :--- | :--- |
-| `currentSkuId` | `Guid` | Có | UUID v4, khác `Guid.Empty` | SKU hiện tại trong giỏ hàng |
+| `currentSkuId` | `Guid` | Có | UUID v4, khác `Guid.Empty` | SKU hiện tại trong giỏ hàng, có thể đã bị xóa mềm nếu bản ghi còn tồn tại |
 | `newSkuId` | `Guid` | Có | UUID v4, khác `Guid.Empty` | SKU mới khách muốn chuyển sang |
 
 - **JSON Request Body mẫu (camelCase):**
@@ -97,11 +97,14 @@ public sealed record ValidateVariantSwitchResponse(
 | :---: | :--- | :--- | :--- |
 | `400 Bad Request` | `VAL_INVALID_INPUT` | `"Current SKU ID and new SKU ID must be provided."` | Truyền `currentSkuId` hoặc `newSkuId` bằng `Guid.Empty` |
 | `400 Bad Request` | `CATALOG_VARIANT_MISMATCH` | `"New SKU does not belong to the same parent product."` | Hai SKU thuộc 2 sản phẩm khác nhau |
-| `404 Not Found` | `CATALOG_SKU_NOT_FOUND` | `"Entity 'ProductVariant' with key '...' was not found."` | `currentSkuId` hoặc `newSkuId` không tồn tại hoặc đã bị xóa mềm |
+| `404 Not Found` | `CATALOG_SKU_NOT_FOUND` | `"Entity 'ProductVariant' with key '...' was not found."` | `currentSkuId` không tồn tại hoặc `newSkuId` không tồn tại hay đã bị xóa mềm |
 
 ---
 
 ## 5. Quy trình Kiểm chứng (Verification)
+
+SKU nguồn xác định sản phẩm gốc. Chỉ SKU đích được kiểm tra điều kiện bán. Unit test bao phủ cả hai chiều đổi SKU liên quan đến SKU đã xóa mềm. Build Release thành công và 103 test đạt.
+
 Đã kiểm chứng thực tế trên server `http://localhost:8002` vào ngày 2026-11-02:
 1. Đổi variant hợp lệ cùng sản phẩm ➔ Trả về `200 OK`, `isValid: true`, `isPurchasable: true`.
 2. Đổi variant khác sản phẩm ➔ Trả về `400 Bad Request`, `errorCode: "CATALOG_VARIANT_MISMATCH"`.

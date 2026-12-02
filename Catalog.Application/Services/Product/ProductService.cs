@@ -2725,7 +2725,8 @@ public sealed class ProductService : IProductService
             .ToListAsync(cancellationToken);
 
         var currentVariant = variants.FirstOrDefault(v => v.Id == request.CurrentSkuId);
-        if (currentVariant == null || currentVariant.IsDeleted)
+        // A cart can still reference a soft-deleted SKU. Use it only to check the parent product.
+        if (currentVariant == null)
         {
             throw new EntityNotFoundException("CATALOG_SKU_NOT_FOUND", "ProductVariant", request.CurrentSkuId);
         }

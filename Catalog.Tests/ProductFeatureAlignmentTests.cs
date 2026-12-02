@@ -67,6 +67,57 @@ public sealed class ProductFeatureAlignmentTests
     }
 
     [Fact]
+    public async Task ValidateVariantSwitch_AllowsDeletedSourceButRejectsDeletedDestination()
+    {
+        await using var db = CreateDb();
+        var product = new Product
+        {
+            Id = Guid.NewGuid(),
+            SellerId = SellerId,
+            CategoryId = Guid.NewGuid(),
+            Name = "Bike Helmet",
+            SaleType = SaleType.Regular,
+            Status = ProductStatus.Active,
+            WeightGrams = 300
+        };
+        var deleted = new ProductVariant
+        {
+            Id = Guid.NewGuid(),
+            ProductId = product.Id,
+            SellerId = SellerId,
+            Name = "Red",
+            SkuCode = "HELMET-RED",
+            IsDeleted = true,
+            Status = VariantStatus.Active,
+            Price = 50000m
+        };
+        var active = new ProductVariant
+        {
+            Id = Guid.NewGuid(),
+            ProductId = product.Id,
+            SellerId = SellerId,
+            Name = "Blue",
+            SkuCode = "HELMET-BLUE",
+            Status = VariantStatus.Active,
+            Price = 60000m
+        };
+        db.Products.Add(product);
+        db.ProductVariants.AddRange(deleted, active);
+        await db.SaveChangesAsync();
+
+        var service = CreateService(db);
+        var result = await service.ValidateVariantSwitchAsync(new(deleted.Id, active.Id));
+
+        Assert.True(result.IsValid);
+        Assert.True(result.IsPurchasable);
+        Assert.Equal(active.Id, result.NewSkuId);
+        Assert.Equal(60000m, result.NewUnitPrice);
+        var error = await Assert.ThrowsAsync<EntityNotFoundException>(() =>
+            service.ValidateVariantSwitchAsync(new(active.Id, deleted.Id)));
+        Assert.Equal("CATALOG_SKU_NOT_FOUND", error.ErrorCode);
+    }
+
+    [Fact]
     public async Task DeleteVariantImage_WhenImageBelongsToAnotherVariant_ThrowsInvalidInput()
     {
         await using var db = CreateDb();
